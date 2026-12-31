@@ -1,0 +1,16 @@
+{
+"name": "jojo-wars-server",
+"version": "1.0.0",
+"description": "JOJO WARS Online Multiplayer Server",
+"private": true,
+"main": "server.js",
+"scripts": {
+"start": "node server.js"
+},
+"engines": {
+"node": ">=18.0.0"
+},
+"dependencies": {
+"socket.io": "^4.7.5"
+}
+}
