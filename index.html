@@ -5,6 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>JOJO WARS</title>
+  <!-- Crisp pixel-art Jojo favicon for browser tabs & mobile shortcuts -->
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'%3E%3Crect width='16' height='16' rx='3' fill='%23081226'/%3E%3Crect x='2' y='1' width='4' height='4' fill='%23475569'/%3E%3Crect x='10' y='1' width='4' height='4' fill='%23cbd5e1'/%3E%3Crect x='2' y='4' width='6' height='9' fill='%23475569'/%3E%3Crect x='8' y='4' width='6' height='9' fill='%23cbd5e1'/%3E%3Crect x='7' y='5' width='2' height='2' fill='%232dd4bf'/%3E%3Crect x='4' y='7' width='2' height='2' fill='%2334d399'/%3E%3Crect x='10' y='7' width='2' height='2' fill='%2334d399'/%3E%3Crect x='5' y='10' width='6' height='3' fill='%23e2e8f0'/%3E%3Crect x='7' y='10' width='2' height='1' fill='%23fb7185'/%3E%3Crect x='3' y='13' width='10' height='2' fill='%23f97316'/%3E%3C/svg%3E" />
   <!-- Retro arcade pixel fonts (falls back cleanly to monospace when offline) -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -870,11 +872,12 @@
               <span class="font-pixel text-[7px] text-sky-300">CLUB MULTIPLAYER</span>
               <span id="netModeBadge" class="font-pixel text-[7px] px-1.5 py-0.5 bg-slate-800 text-sky-300 border border-blue-600">LOCAL</span>
             </div>
-            <div class="flex items-center gap-1.5">
+            <div class="flex flex-wrap items-center gap-1.5">
               <input id="roomCodeInput" type="text" maxlength="4" placeholder="CODE"
                 class="w-16 bg-[#040a18] border-2 border-blue-500 rounded px-1.5 py-1 text-lg text-center uppercase text-orange-300 focus:outline-none" />
               <button id="btnCreateRoom" class="pixel-btn bg-blue-600 text-white px-2 py-1.5 text-[7px]">HOST</button>
               <button id="btnJoinRoom" class="pixel-btn bg-sky-500 text-slate-950 px-2 py-1.5 text-[7px]">JOIN</button>
+              <button id="btnCopyInvite" class="hidden pixel-btn bg-emerald-500 text-slate-950 px-2 py-1.5 text-[7px]">📋 INVITE</button>
               <button id="btnLeaveRoom" class="hidden pixel-btn bg-rose-600 text-white px-2 py-1.5 text-[7px]">LEAVE</button>
             </div>
             <div class="flex items-center gap-1.5">
@@ -1588,6 +1591,25 @@
       setTimeout(() => { if (el.parentNode) el.parentNode.removeChild(el); }, 2800);
     }
 
+    // Reliable iframe- and mobile-safe clipboard copy helper
+    function copyTextToClipboard(text) {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.top = '-9999px';
+        document.body.appendChild(ta);
+        ta.select();
+        ta.setSelectionRange(0, ta.value.length);
+        const ok = document.execCommand('copy');
+        document.body.removeChild(ta);
+        return ok;
+      } catch (_) {
+        return false;
+      }
+    }
+
     function detectTouchSupport() {
       try {
         const hasTouch = ('ontouchstart' in window)
@@ -1640,9 +1662,12 @@
       document.body.classList.toggle('touch-ui', active);
       document.body.classList.toggle('in-gameplay', inPlay);
 
-      const showPad = active && inPlay && !state.paused;
+      const local = state.players[0];
+      const spectating = state.phase === 'arena' && local && !local.alive;
+      const showTopUtils = active && inPlay && !state.paused;
+      const showPad = showTopUtils && !spectating;
       if ($('mobileControls')) $('mobileControls').classList.toggle('hidden', !showPad);
-      if ($('mobileTopUtils')) $('mobileTopUtils').classList.toggle('hidden', !showPad);
+      if ($('mobileTopUtils')) $('mobileTopUtils').classList.toggle('hidden', !showTopUtils);
       if ($('mobileArenaBtns')) $('mobileArenaBtns').classList.toggle('hidden', state.phase !== 'arena');
       if ($('mobileAimPad')) $('mobileAimPad').classList.toggle('hidden', state.phase !== 'arena');
       if ($('mobileRestartBtn')) $('mobileRestartBtn').classList.toggle('hidden', !(state.phase === 'race' && state.mode === 'timetrial'));
@@ -2598,6 +2623,26 @@
       updateBucksUI();
     }
 
+    // Automatically rotate in fresh Club Challenges whenever old ones are completed
+    function refreshCompletedChallenges(notify = false) {
+      let refreshed = 0;
+      const activeIds = new Set(profile.challenges.filter(c => !c.done).map(c => c.id));
+      for (let i = 0; i < profile.challenges.length; i++) {
+        if (!profile.challenges[i].done) continue;
+        const pool = GAME_CONFIG.CHALLENGE_POOL.filter(c => !activeIds.has(c.id));
+        const list = pool.length ? pool : GAME_CONFIG.CHALLENGE_POOL;
+        const pick = list[Math.floor(Math.random() * list.length)];
+        profile.challenges[i] = { ...pick, progress: 0, done: false };
+        activeIds.add(pick.id);
+        refreshed++;
+      }
+      if (refreshed > 0) {
+        saveProfile();
+        renderChallenges();
+        if (notify) showToast(`⚡ ${refreshed} new Club Challenge${refreshed > 1 ? 's' : ''} ready!`, 'blue');
+      }
+    }
+
     function renderChallenges() {
       const box = $('challengesList');
       if (!box) return;
@@ -2677,6 +2722,7 @@
     function startMatch(isNextTourneyRound = false, netPayload = null) {
       Sound.unlock();
       profile.name = ($('playerNameInput').value || 'Jojo-01').trim();
+      refreshCompletedChallenges(false);
       saveProfile();
       state.roundChallengeRewards = [];
       state.paused = false;
@@ -3594,6 +3640,9 @@
         triggerShake(0.32, 11);
         triggerCallout(`⚡ ${b.name} OVERCLOCK!`, 'PHASE 2 — ATTACKS ACCELERATED!');
         if (b.id === 'heliohydra') b.shield = b.maxShield;
+        if (state.room.active && state.room.isHost && state.room.socket) {
+          state.room.socket.emit('boss:event', { type: 'phase2' });
+        }
       }
 
       if (b.hp <= 0) {
@@ -3705,6 +3754,7 @@
         if (state.mode === 'bossraid') {
           target.rebooting = true; target.rebootTimer = 8.0;
           spawnFloatingText(target.x + 18, target.y - 14, 'REBOOTING...', '#38bdf8');
+          if (target === state.players[0]) { resetTouchInputs(); syncMobileControlsVisibility(); }
           const stillStanding = state.players.filter(pl => pl.alive && !pl.disconnected);
           if (stillStanding.length === 0 && state.koCamTimer <= 0 && (!state.room.active || state.room.isHost)) {
             state.bossVictory = false;
@@ -3736,7 +3786,11 @@
         }
         pushKillFeed(attacker ? attacker.name : null, icon, target.name, attacker && !attacker.isBot);
 
-        if (target === state.players[0] && state.mode !== 'range') $('spectatorBar').classList.remove('hidden');
+        if (target === state.players[0] && state.mode !== 'range') {
+          $('spectatorBar').classList.remove('hidden');
+          resetTouchInputs();
+          syncMobileControlsVisibility();
+        }
 
         const aliveList = state.players.filter(pl => pl.alive && !pl.disconnected);
         if (state.mode !== 'range' && aliveList.length <= 1 && state.koCamTimer <= 0 && (!state.room.active || state.room.isHost)) {
@@ -3762,8 +3816,19 @@
       if (b.armorBreakTimer > 0) b.armorBreakTimer -= dt;
       const p2 = b.phase === 2;
       const alivePlayers = state.players.filter(pl => pl.alive && !pl.disconnected);
-      const target = alivePlayers[0] || null;
+      const pickTarget = () => alivePlayers.length ? alivePlayers[Math.floor(Math.random() * alivePlayers.length)] : null;
       const speed = p2 ? 1.45 : 1.0;
+
+      // Helper to spawn boss projectiles locally and relay them to all online guests
+      const emitBossShots = shots => {
+        if (!shots.length) return;
+        for (const s of shots) {
+          spawnProjectile(null, s.x, s.y, s.ang, s.speed, s.damage, s.knockback, s.weaponId, false, s.color, false, true);
+        }
+        if (state.room.active && state.room.isHost && state.room.socket) {
+          state.room.socket.emit('boss:event', { type: 'projectiles', shots });
+        }
+      };
 
       // Hover movement
       if (b.id === 'mechaeagle') {
@@ -3776,28 +3841,31 @@
 
       // Main Attack Timer
       b.atkTimer -= dt * speed;
-      if (b.atkTimer <= 0 && target) {
+      const atkTarget = pickTarget();
+      if (b.atkTimer <= 0 && atkTarget) {
         const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
-        const aim = Math.atan2((target.y + target.h / 2) - cy, (target.x + target.w / 2) - cx);
+        const aim = Math.atan2((atkTarget.y + atkTarget.h / 2) - cy, (atkTarget.x + atkTarget.w / 2) - cx);
+        const shots = [];
         if (b.id === 'benchbot') {
           // Deflectable Rivet Volley
-          for (let i = -1; i <= 1; i++) spawnProjectile(null, cx, cy, aim + i * 0.2, 420, 14, 150, 'rivetgun', false, '#fb923c', false, true);
+          for (let i = -1; i <= 1; i++) shots.push({ x: cx, y: cy, ang: aim + i * 0.2, speed: 420, damage: 14, knockback: 150, weaponId: 'rivetgun', color: '#fb923c' });
           b.atkTimer = 2.4;
         } else if (b.id === 'mechaeagle') {
           // Deflectable Feather-Blade Volley
           const spread = p2 ? 2 : 1;
-          for (let i = -spread; i <= spread; i++) spawnProjectile(null, cx, cy, aim + i * 0.17, 460, 13, 130, 'nailgun', false, '#38bdf8', false, true);
+          for (let i = -spread; i <= spread; i++) shots.push({ x: cx, y: cy, ang: aim + i * 0.17, speed: 460, damage: 13, knockback: 130, weaponId: 'nailgun', color: '#38bdf8' });
           b.atkTimer = 2.2;
         } else if (b.id === 'heliohydra') {
           // Hydro knockback burst
-          for (let i = -1; i <= 1; i++) spawnProjectile(null, cx, cy, aim + i * 0.14, 480, 12, 340, 'hydro', false, '#0ea5e9', false, true);
+          for (let i = -1; i <= 1; i++) shots.push({ x: cx, y: cy, ang: aim + i * 0.14, speed: 480, damage: 12, knockback: 340, weaponId: 'hydro', color: '#0ea5e9' });
           b.atkTimer = 2.5;
         } else {
           // Firewall Daemon expanding deflectable Packet Ring
           const count = p2 ? 10 : 7;
-          for (let i = 0; i < count; i++) spawnProjectile(null, cx, cy, (Math.PI * 2 * i) / count + state.tick, 320, 13, 110, 'nailgun', false, '#f43f5e', false, true);
+          for (let i = 0; i < count; i++) shots.push({ x: cx, y: cy, ang: (Math.PI * 2 * i) / count + state.tick, speed: 320, damage: 13, knockback: 110, weaponId: 'nailgun', color: '#f43f5e' });
           b.atkTimer = 2.6;
         }
+        emitBossShots(shots);
       }
 
       // Signature Special Moves
@@ -3805,20 +3873,38 @@
       if (b.specialTimer <= 0) {
         if (b.id === 'benchbot') {
           // Anvil Slam floor shockwaves
-          state.shockwaves.push({ x: b.x + b.w / 2, y: 584, vx: -360, ownerId: 'boss', damage: 20, life: 1.5, hitIds: new Set() });
-          state.shockwaves.push({ x: b.x + b.w / 2, y: 584, vx: 360, ownerId: 'boss', damage: 20, life: 1.5, hitIds: new Set() });
+          const waves = [
+            { x: b.x + b.w / 2, y: 584, vx: -360, damage: 20, life: 1.5 },
+            { x: b.x + b.w / 2, y: 584, vx: 360, damage: 20, life: 1.5 },
+          ];
+          waves.forEach(w => state.shockwaves.push({ ...w, ownerId: 'boss', hitIds: new Set() }));
+          if (state.room.active && state.room.isHost && state.room.socket) {
+            state.room.socket.emit('boss:event', { type: 'shockwaves', waves });
+          }
           triggerShake(0.24, 9); Sound.boom();
           b.specialTimer = 7.2;
-        } else if (b.id === 'mechaeagle' && target) {
-          // Crosswind + Talon Dive warning
-          state.arenaMech.windDir = Math.random() < 0.5 ? 1 : -1;
-          state.arenaMech.windWarnTimer = 1.6;
-          b.diveLine = { x1: b.x + b.w / 2, y1: b.y + b.h / 2, x2: target.x + target.w / 2, y2: 570, timer: 1.1 };
-          b.specialTimer = 6.8;
+        } else if (b.id === 'mechaeagle') {
+          const diveTarget = pickTarget();
+          if (diveTarget) {
+            // Crosswind + Talon Dive warning
+            state.arenaMech.windDir = Math.random() < 0.5 ? 1 : -1;
+            state.arenaMech.windWarnTimer = 1.6;
+            b.diveLine = { x1: b.x + b.w / 2, y1: b.y + b.h / 2, x2: diveTarget.x + diveTarget.w / 2, y2: 570, timer: 1.1 };
+            if (state.room.active && state.room.isHost && state.room.socket) {
+              state.room.socket.emit('boss:event', { type: 'wind', windDir: state.arenaMech.windDir });
+            }
+            b.specialTimer = 6.8;
+          }
         } else if (b.id === 'heliohydra') {
           b.shield = b.maxShield;
+          const xs = [];
           for (let i = 0; i < (p2 ? 4 : 3); i++) {
-            state.solarBeams.push({ x: 180 + Math.random() * 920, timer: 1.25, fired: false });
+            const sx = Math.round(180 + Math.random() * 920);
+            xs.push(sx);
+            state.solarBeams.push({ x: sx, timer: 1.25, fired: false });
+          }
+          if (state.room.active && state.room.isHost && state.room.socket) {
+            state.room.socket.emit('boss:event', { type: 'solarBeams', xs });
           }
           b.specialTimer = 8.5;
         } else {
@@ -3838,34 +3924,43 @@
       if (b.diveLine) {
         b.diveLine.timer -= dt;
         if (b.diveLine.timer <= 0) {
-          spawnParticles(b.diveLine.x2, b.diveLine.y2, '#38bdf8', 18, 220);
+          const ix = b.diveLine.x2, iy = b.diveLine.y2;
+          spawnParticles(ix, iy, '#38bdf8', 18, 220);
           Sound.boom(); triggerShake(0.22, 9);
           for (const pl of alivePlayers) {
-            if (!pl.isRemote && Math.hypot(pl.x + pl.w / 2 - b.diveLine.x2, pl.y + pl.h / 2 - b.diveLine.y2) < 95) {
+            if (!pl.isRemote && Math.hypot(pl.x + pl.w / 2 - ix, pl.y + pl.h / 2 - iy) < 95) {
               applyDamage(pl, 22, null, 220, -280, false, 1, '🦅');
             }
+          }
+          if (state.room.active && state.room.isHost && state.room.socket) {
+            state.room.socket.emit('boss:event', { type: 'diveImpact', x: ix, y: iy });
           }
           b.diveLine = null;
         }
       }
 
       // Update Malware Drones
+      const droneShots = [];
       for (const mn of state.bossMinions) {
         if (!mn.alive) continue;
         if (mn.flash > 0) mn.flash -= dt;
-        if (target) {
-          const dx = target.x - mn.x, dy = (target.y - 60) - mn.y;
+        const mnTarget = alivePlayers.length
+          ? alivePlayers.reduce((best, cur) => (Math.hypot(cur.x - mn.x, cur.y - mn.y) < Math.hypot(best.x - mn.x, best.y - mn.y) ? cur : best), alivePlayers[0])
+          : null;
+        if (mnTarget) {
+          const dx = mnTarget.x - mn.x, dy = (mnTarget.y - 60) - mn.y;
           const d = Math.hypot(dx, dy) || 1;
           mn.x += (dx / d) * 95 * dt;
           mn.y += (dy / d) * 95 * dt;
           mn.fireCd -= dt;
           if (mn.fireCd <= 0) {
             mn.fireCd = 2.6;
-            const a = Math.atan2(target.y - mn.y, target.x - mn.x);
-            spawnProjectile(null, mn.x + 14, mn.y + 14, a, 310, 8, 60, 'nailgun', false, '#f43f5e', false, true);
+            const a = Math.atan2(mnTarget.y - mn.y, mnTarget.x - mn.x);
+            droneShots.push({ x: mn.x + 14, y: mn.y + 14, ang: a, speed: 310, damage: 8, knockback: 60, weaponId: 'nailgun', color: '#f43f5e' });
           }
         }
       }
+      if (droneShots.length) emitBossShots(droneShots);
     }
 
     function updateStage2Arena(rawDt) {
@@ -4117,6 +4212,7 @@
               if (helper) { helper.revives++; spawnFloatingText(p.x, p.y - 16, '🩺 REVIVED!', '#34d399'); }
               else spawnFloatingText(p.x, p.y - 16, 'REBOOTED!', '#38bdf8');
               Sound.gear();
+              if (p === state.players[0]) syncMobileControlsVisibility();
             }
           }
           continue;
@@ -5059,6 +5155,7 @@
     // =========================================================================
     const NetClub = (() => {
       let loadingPromise = null;
+      let pendingInviteCode = null;
 
       function normalizeUrl(raw) {
         let u = String(raw || '').trim().replace(/\/+$/, '');
@@ -5077,7 +5174,9 @@
       function renderRoomRoster() {
         const list = $('roomPlayersList');
         const leaveBtn = $('btnLeaveRoom');
+        const copyBtn = $('btnCopyInvite');
         if (leaveBtn) leaveBtn.classList.toggle('hidden', !state.room.code);
+        if (copyBtn) copyBtn.classList.toggle('hidden', !state.room.code);
         if (!list) return;
         if (!state.room.code || !state.room.members.length) {
           list.classList.add('hidden');
@@ -5138,7 +5237,17 @@
         socket.on('connect', () => {
           state.room.transport = 'socket';
           setNetBadge('🟢 LAN ONLINE', 'bg-emerald-950 text-emerald-300 border-emerald-400');
-          showToast('Connected to JOJO WARS Club Server!', 'green');
+          if (pendingInviteCode && !state.room.code) {
+            const invite = pendingInviteCode;
+            pendingInviteCode = null;
+            joinRoom(invite);
+            try {
+              const cleanUrl = window.location.origin + window.location.pathname;
+              window.history.replaceState({}, '', cleanUrl);
+            } catch (_) {}
+          } else {
+            showToast('Connected to JOJO WARS Club Server!', 'green');
+          }
         });
         socket.on('disconnect', () => {
           setNetBadge('🔴 DISCONNECTED', 'bg-rose-950 text-rose-300 border-rose-500');
@@ -5295,6 +5404,35 @@
             if (mn) damageBossMinion(mn, data.amount, att, data.weaponId, data.isMk2);
           }
         });
+        socket.on('boss:event', data => {
+          if (state.room.isHost || !data) return;
+          if (data.type === 'projectiles' && Array.isArray(data.shots)) {
+            for (const s of data.shots) {
+              spawnProjectile(null, s.x, s.y, s.ang, s.speed, s.damage, s.knockback, s.weaponId, false, s.color, false, true);
+            }
+          } else if (data.type === 'shockwaves' && Array.isArray(data.waves)) {
+            for (const w of data.waves) {
+              state.shockwaves.push({ x: w.x, y: w.y, vx: w.vx, ownerId: 'boss', damage: w.damage, life: w.life, hitIds: new Set() });
+            }
+            triggerShake(0.24, 9); Sound.boom();
+          } else if (data.type === 'wind') {
+            state.arenaMech.windDir = data.windDir || 1;
+            state.arenaMech.windWarnTimer = 1.6;
+          } else if (data.type === 'solarBeams' && Array.isArray(data.xs)) {
+            for (const sx of data.xs) state.solarBeams.push({ x: sx, timer: 1.25, fired: false });
+          } else if (data.type === 'diveImpact') {
+            spawnParticles(data.x, data.y, '#38bdf8', 18, 220);
+            Sound.boom(); triggerShake(0.22, 9);
+            const local = state.players[0];
+            if (local && local.alive && Math.hypot(local.x + local.w / 2 - data.x, local.y + local.h / 2 - data.y) < 95) {
+              applyDamage(local, 22, null, 220, -280, false, 1, '🦅');
+            }
+          } else if (data.type === 'phase2' && state.boss) {
+            state.boss.phase = 2;
+            Sound.boom(); triggerShake(0.32, 11);
+            triggerCallout(`⚡ ${state.boss.name} OVERCLOCK!`, 'PHASE 2 — ATTACKS ACCELERATED!');
+          }
+        });
         socket.on('boss:defeated', ({ won, slayerId }) => {
           if (state.room.isHost) return;
           state.bossVictory = !!won;
@@ -5308,6 +5446,7 @@
           state.room.active = false; state.phase = 'lobby';
           hideAllOverlays(); $('lobbyOverlay').classList.remove('hidden');
           canvas.classList.remove('arena-cursor'); Sound.setTrack('none');
+          refreshCompletedChallenges(true);
           if (roomSnap) syncLobbyControlsFromRoom(roomSnap);
         });
         socket.on('player:emote', data => {
@@ -5398,6 +5537,32 @@
         }
       }
 
+      function syncMyProfile() {
+        if (state.room.transport === 'socket' && state.room.socket && state.room.code) {
+          state.room.socket.emit('room:updateProfile', myMeta());
+        }
+      }
+
+      function copyInviteLink() {
+        if (!state.room.code) return;
+        const base = (window.location.protocol === 'http:' || window.location.protocol === 'https:')
+          ? `${window.location.origin}${window.location.pathname}`
+          : (state.room.serverUrl || '');
+        const shareText = base ? `${base}?room=${state.room.code}` : state.room.code;
+        const ok = copyTextToClipboard(shareText);
+        Sound.bolt();
+        if (ok) showToast(base ? `📋 Invite link copied (${state.room.code})!` : `📋 Room code ${state.room.code} copied!`, 'green');
+        else showToast(`Room Code: ${state.room.code}`, 'orange');
+      }
+
+      function setPendingInvite(code) {
+        const clean = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
+        if (clean.length === 4) {
+          pendingInviteCode = clean;
+          if ($('roomCodeInput')) $('roomCodeInput').value = clean;
+        }
+      }
+
       function requestStartMatch(isNextTourneyRound = false) {
         if (state.mode === 'timetrial') { state.mode = 'standard'; showToast('Time Trial switched to Quick Match for multiplayer!', 'orange'); }
         state.room.socket.emit('room:startMatch', {
@@ -5463,7 +5628,11 @@
         }
       }
 
-      return { autoProbe, connectToServer, hostRoom, joinRoom, leaveRoom, syncLobbyConfig, requestStartMatch, syncMyLoadout, tickSync, renderRoomRoster };
+      return {
+        autoProbe, connectToServer, hostRoom, joinRoom, leaveRoom,
+        syncLobbyConfig, syncMyProfile, copyInviteLink, setPendingInvite,
+        requestStartMatch, syncMyLoadout, tickSync, renderRoomRoster,
+      };
     })();
 
     function connectBroadcastRoom(code, isHost) {
@@ -5848,7 +6017,21 @@
       };
       $('btnCreateRoom').onclick = () => NetClub.hostRoom();
       $('btnJoinRoom').onclick = () => NetClub.joinRoom($('roomCodeInput').value);
+      $('btnCopyInvite').onclick = () => NetClub.copyInviteLink();
       $('btnLeaveRoom').onclick = () => NetClub.leaveRoom();
+
+      // Instant live Pilot Name sync while connected to a room
+      let nameSyncTimer = null;
+      const pushNameUpdate = () => {
+        profile.name = ($('playerNameInput').value || 'Jojo-01').trim();
+        saveProfile();
+        NetClub.syncMyProfile();
+      };
+      $('playerNameInput').addEventListener('input', () => {
+        clearTimeout(nameSyncTimer);
+        nameSyncTimer = setTimeout(pushNameUpdate, 250);
+      });
+      $('playerNameInput').addEventListener('change', pushNameUpdate);
 
       // Shop Ready
       $('btnReadyArena').onclick = () => {
@@ -5912,6 +6095,7 @@
         if (state.mode === 'range') state.mode = state.savedLobbyMode || 'standard';
         state.phase = 'lobby'; hideAllOverlays(); $('lobbyOverlay').classList.remove('hidden');
         canvas.classList.remove('arena-cursor'); Sound.setTrack('none');
+        refreshCompletedChallenges(true);
       };
 
       // Results actions
@@ -5927,6 +6111,7 @@
         if (state.room.active && state.room.socket) { if (state.room.isHost) state.room.socket.emit('room:returnLobby'); else NetClub.leaveRoom(); }
         state.room.active = false; state.phase = 'lobby';
         hideAllOverlays(); $('lobbyOverlay').classList.remove('hidden'); canvas.classList.remove('arena-cursor'); Sound.setTrack('none');
+        refreshCompletedChallenges(true);
       };
 
       bindMobileControls();
@@ -5972,12 +6157,17 @@
     function init() {
       try {
         $('playerNameInput').value = profile.name || 'Jojo-01';
+        refreshCompletedChallenges(false);
         updateBucksUI();
         renderChallenges();
         bindEvents();
         detectTouchSupport();
         updateTouchModeLabels();
         syncMobileControlsVisibility();
+        try {
+          const inviteRoom = new URLSearchParams(window.location.search).get('room');
+          if (inviteRoom) NetClub.setPendingInvite(inviteRoom);
+        } catch (_) {}
         NetClub.autoProbe();
         requestAnimationFrame(gameLoop);
       } catch (err) {
